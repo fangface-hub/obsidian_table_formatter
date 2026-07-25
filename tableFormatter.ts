@@ -3,13 +3,17 @@ export interface TableFormatterSettings {
   dashCount: number | null;
   editingAssistEnabled: boolean;
   modifyFormatDelaySeconds: number;
+  tableIndentFormatMode: TableIndentFormatMode;
 }
+
+export type TableIndentFormatMode = "preserve" | "remove";
 
 export const DEFAULT_SETTINGS: TableFormatterSettings = {
   paddingSpaces: null,
   dashCount: null,
   editingAssistEnabled: true,
-  modifyFormatDelaySeconds: 3
+  modifyFormatDelaySeconds: 3,
+  tableIndentFormatMode: "preserve"
 };
 
 export type ColumnAlignment = "none" | "left" | "right" | "center";
@@ -63,12 +67,28 @@ export function formatMarkdownTables(content: string, settings: TableFormatterSe
     }
 
     const blockLines = lines.slice(start, end + 1);
+    if (settings.tableIndentFormatMode === "preserve" && tableHasIndentation(blockLines)) {
+      output.push(...blockLines);
+      i = end + 1;
+      continue;
+    }
+
     const formatted = formatTableBlock(blockLines, settings, tablePrefix);
     output.push(...formatted);
     i = end + 1;
   }
 
   return output.join("\n");
+}
+
+function tableHasIndentation(lines: string[]): boolean {
+  return lines.some((line) => hasTableIndentation(line));
+}
+
+function hasTableIndentation(line: string): boolean {
+  const withoutPrefix = stripBlockquotePrefix(line);
+  const trimmedStart = withoutPrefix.trimStart();
+  return trimmedStart.length > 0 && withoutPrefix.length !== trimmedStart.length;
 }
 
 function isFenceLine(line: string): boolean {

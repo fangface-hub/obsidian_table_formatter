@@ -1,24 +1,24 @@
 import {
-    App,
-    EditorChange,
-    EditorPosition,
-    MarkdownView,
-    Modal,
-    Notice,
-    Plugin,
-    PluginSettingTab,
-    Setting,
-    SettingDefinitionItem,
-    TAbstractFile,
-    TFile
+  App,
+  EditorChange,
+  EditorPosition,
+  MarkdownView,
+  Modal,
+  Notice,
+  Plugin,
+  PluginSettingTab,
+  Setting,
+  SettingDefinitionItem,
+  TAbstractFile,
+  TFile
 } from "obsidian";
 import {
-    DEFAULT_SETTINGS,
-    TableFormatterSettings,
-    formatMarkdownTables,
-    getBlockquotePrefix,
-    looksLikeTableRow,
-    parseRowLayout
+  DEFAULT_SETTINGS,
+  TableFormatterSettings,
+  formatMarkdownTables,
+  getBlockquotePrefix,
+  looksLikeTableRow,
+  parseRowLayout
 } from "./tableFormatter";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -456,13 +456,19 @@ export default class TableFormatterPlugin extends Plugin {
       ? (loaded.modifyFormatDelaySeconds as number)
       : DEFAULT_SETTINGS.modifyFormatDelaySeconds;
 
+    const tableIndentFormatMode = loaded.tableIndentFormatMode === "preserve"
+      || loaded.tableIndentFormatMode === "remove"
+      ? loaded.tableIndentFormatMode
+      : DEFAULT_SETTINGS.tableIndentFormatMode;
+
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
       paddingSpaces,
       dashCount,
       editingAssistEnabled,
-      modifyFormatDelaySeconds
+      modifyFormatDelaySeconds,
+      tableIndentFormatMode
     };
   }
 
@@ -578,6 +584,19 @@ class TableFormatterSettingTab extends PluginSettingTab {
           key: "editingAssistEnabled",
           defaultValue: DEFAULT_SETTINGS.editingAssistEnabled
         }
+      },
+      {
+        name: "Table indentation formatting",
+        desc: "Choose whether indented tables should be skipped or normalized during formatting.",
+        control: {
+          type: "dropdown",
+          key: "tableIndentFormatMode",
+          defaultValue: DEFAULT_SETTINGS.tableIndentFormatMode,
+          options: {
+            preserve: "Preserve table indentation",
+            remove: "Remove table indentation"
+          }
+        }
       }
     ];
   }
@@ -594,6 +613,8 @@ class TableFormatterSettingTab extends PluginSettingTab {
           : String(this.plugin.settings.dashCount);
       case "modifyFormatDelaySeconds":
         return String(this.plugin.settings.modifyFormatDelaySeconds);
+      case "tableIndentFormatMode":
+        return this.plugin.settings.tableIndentFormatMode;
       default:
         return undefined;
     }
@@ -648,6 +669,12 @@ class TableFormatterSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
         this.plugin.refreshToggleRibbonButton();
         return;
+      case "tableIndentFormatMode": {
+        const mode = value === "preserve" ? "preserve" : "remove";
+        this.plugin.settings.tableIndentFormatMode = mode;
+        await this.plugin.saveSettings();
+        return;
+      }
       default:
         return;
     }
@@ -749,6 +776,20 @@ class TableFormatterSettingTab extends PluginSettingTab {
               this.plugin.settings.editingAssistEnabled = value;
               await this.plugin.saveSettings();
               this.plugin.refreshToggleRibbonButton();
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("Table indentation formatting")
+        .setDesc("Choose whether indented tables should be skipped or normalized during formatting.")
+        .addDropdown((dropdown) => {
+          dropdown
+            .addOption("preserve", "Preserve table indentation")
+            .addOption("remove", "Remove table indentation")
+            .setValue(this.plugin.settings.tableIndentFormatMode)
+            .onChange(async (value) => {
+              this.plugin.settings.tableIndentFormatMode = value === "preserve" ? "preserve" : "remove";
+              await this.plugin.saveSettings();
             });
         });
     } catch (error) {

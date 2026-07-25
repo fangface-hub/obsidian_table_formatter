@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { formatMarkdownTables, TableFormatterSettings } from "../tableFormatter";
+import { DEFAULT_SETTINGS, formatMarkdownTables, TableFormatterSettings } from "../tableFormatter";
 
 const AUTO: TableFormatterSettings = {
+  ...DEFAULT_SETTINGS,
   paddingSpaces: null,
   dashCount: null
 };
@@ -71,9 +72,22 @@ test("formatting never changes the number of lines", () => {
 });
 
 test("dash count sets the number of hyphens and colons are added on top", () => {
-  const settings: TableFormatterSettings = { paddingSpaces: null, dashCount: 5 };
+  const settings: TableFormatterSettings = { ...AUTO, paddingSpaces: null, dashCount: 5 };
   const input = ["| A | B | C |", "| :--- | ---: | :---: |", "| a | b | c |"].join("\n");
   const expected = ["| A | B | C |", "| :----- | -----: | :-----: |", "| a | b | c |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("preserve mode skips formatting for indented tables", () => {
+  const settings: TableFormatterSettings = { ...AUTO, tableIndentFormatMode: "preserve" };
+  const input = ["  | A | B |", "  | - | --- |", "  | a | b |"].join("\n");
+  assert.equal(format(input, settings), input);
+});
+
+test("remove mode keeps current behavior for indented tables", () => {
+  const settings: TableFormatterSettings = { ...AUTO, tableIndentFormatMode: "remove" };
+  const input = ["  | A | B |", "  | - | --- |", "  | a | b |"].join("\n");
+  const expected = ["| A | B |", "| --- | --- |", "| a | b |"].join("\n");
   assert.equal(format(input, settings), expected);
 });
 

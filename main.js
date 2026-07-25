@@ -30,7 +30,8 @@ var DEFAULT_SETTINGS = {
   paddingSpaces: null,
   dashCount: null,
   editingAssistEnabled: true,
-  modifyFormatDelaySeconds: 3
+  modifyFormatDelaySeconds: 3,
+  tableIndentFormatMode: "preserve"
 };
 function formatMarkdownTables(content, settings) {
   const lines = content.split(/\r?\n/);
@@ -61,11 +62,24 @@ function formatMarkdownTables(content, settings) {
       end += 1;
     }
     const blockLines = lines.slice(start, end + 1);
+    if (settings.tableIndentFormatMode === "preserve" && tableHasIndentation(blockLines)) {
+      output.push(...blockLines);
+      i = end + 1;
+      continue;
+    }
     const formatted = formatTableBlock(blockLines, settings, tablePrefix);
     output.push(...formatted);
     i = end + 1;
   }
   return output.join("\n");
+}
+function tableHasIndentation(lines) {
+  return lines.some((line) => hasTableIndentation(line));
+}
+function hasTableIndentation(line) {
+  const withoutPrefix = stripBlockquotePrefix(line);
+  const trimmedStart = withoutPrefix.trimStart();
+  return trimmedStart.length > 0 && withoutPrefix.length !== trimmedStart.length;
 }
 function isFenceLine(line) {
   const trimmed = line.trimStart();
@@ -582,13 +596,15 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     const dashCount = Number.isInteger(loaded.dashCount) && loaded.dashCount >= 1 ? loaded.dashCount : null;
     const editingAssistEnabled = typeof loaded.editingAssistEnabled === "boolean" ? loaded.editingAssistEnabled : DEFAULT_SETTINGS.editingAssistEnabled;
     const modifyFormatDelaySeconds = Number.isInteger(loaded.modifyFormatDelaySeconds) && loaded.modifyFormatDelaySeconds >= 1 ? loaded.modifyFormatDelaySeconds : DEFAULT_SETTINGS.modifyFormatDelaySeconds;
+    const tableIndentFormatMode = loaded.tableIndentFormatMode === "preserve" || loaded.tableIndentFormatMode === "remove" ? loaded.tableIndentFormatMode : DEFAULT_SETTINGS.tableIndentFormatMode;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
       paddingSpaces,
       dashCount,
       editingAssistEnabled,
-      modifyFormatDelaySeconds
+      modifyFormatDelaySeconds,
+      tableIndentFormatMode
     };
   }
   async saveSettings() {
@@ -688,6 +704,19 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           key: "editingAssistEnabled",
           defaultValue: DEFAULT_SETTINGS.editingAssistEnabled
         }
+      },
+      {
+        name: "Table indentation formatting",
+        desc: "Choose whether indented tables should be skipped or normalized during formatting.",
+        control: {
+          type: "dropdown",
+          key: "tableIndentFormatMode",
+          defaultValue: DEFAULT_SETTINGS.tableIndentFormatMode,
+          options: {
+            preserve: "Preserve table indentation",
+            remove: "Remove table indentation"
+          }
+        }
       }
     ];
   }
@@ -699,6 +728,8 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
         return this.plugin.settings.dashCount === null ? "" : String(this.plugin.settings.dashCount);
       case "modifyFormatDelaySeconds":
         return String(this.plugin.settings.modifyFormatDelaySeconds);
+      case "tableIndentFormatMode":
+        return this.plugin.settings.tableIndentFormatMode;
       default:
         return void 0;
     }
@@ -752,6 +783,12 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
         this.plugin.refreshToggleRibbonButton();
         return;
+      case "tableIndentFormatMode": {
+        const mode = value === "preserve" ? "preserve" : "remove";
+        this.plugin.settings.tableIndentFormatMode = mode;
+        await this.plugin.saveSettings();
+        return;
+      }
       default:
         return;
     }
@@ -819,6 +856,12 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           this.plugin.settings.editingAssistEnabled = value;
           await this.plugin.saveSettings();
           this.plugin.refreshToggleRibbonButton();
+        });
+      });
+      new import_obsidian.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether indented tables should be skipped or normalized during formatting.").addDropdown((dropdown) => {
+        dropdown.addOption("preserve", "Preserve table indentation").addOption("remove", "Remove table indentation").setValue(this.plugin.settings.tableIndentFormatMode).onChange(async (value) => {
+          this.plugin.settings.tableIndentFormatMode = value === "preserve" ? "preserve" : "remove";
+          await this.plugin.saveSettings();
         });
       });
     } catch (error) {

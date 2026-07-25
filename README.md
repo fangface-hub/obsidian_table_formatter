@@ -34,6 +34,9 @@ Open: `Settings -> Community plugins -> Table Formatter`
 - `Enable auto-format and focus control while editing`
   - ON: run modify-triggered formatting while editing in Live Preview or Source mode
   - OFF: force-disable those editing features
+- `Table indentation formatting`
+  - `Preserve table indentation`: indented tables are excluded from formatting
+  - `Remove table indentation`: indented tables are formatted and indentation is removed
 
 ## Images
 
