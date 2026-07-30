@@ -4,16 +4,20 @@ export interface TableFormatterSettings {
   editingAssistEnabled: boolean;
   modifyFormatDelaySeconds: number;
   tableIndentFormatMode: TableIndentFormatMode;
+  emptyCellFormatMode: EmptyCellFormatMode;
 }
 
 export type TableIndentFormatMode = "preserve" | "remove";
+
+export type EmptyCellFormatMode = "pad" | "single";
 
 export const DEFAULT_SETTINGS: TableFormatterSettings = {
   paddingSpaces: null,
   dashCount: null,
   editingAssistEnabled: true,
   modifyFormatDelaySeconds: 3,
-  tableIndentFormatMode: "preserve"
+  tableIndentFormatMode: "preserve",
+  emptyCellFormatMode: "pad"
 };
 
 export type ColumnAlignment = "none" | "left" | "right" | "center";
@@ -268,12 +272,16 @@ function formatTableBlock(lines: string[], settings: TableFormatterSettings, pre
   const formattedRows: string[] = [];
   for (let rowIndex = 0; rowIndex < normalizedRows.length; rowIndex += 1) {
     if (rowIndex === 1) {
-      formattedRows.push(formatRow(delimiterRow, settings.paddingSpaces, true));
+      formattedRows.push(
+        formatRow(delimiterRow, settings.paddingSpaces, true, settings.emptyCellFormatMode)
+      );
       continue;
     }
 
     const row = normalizedRows[rowIndex];
-    formattedRows.push(formatRow(row, settings.paddingSpaces, false));
+    formattedRows.push(
+      formatRow(row, settings.paddingSpaces, false, settings.emptyCellFormatMode)
+    );
   }
 
   if (!prefix) {
@@ -311,10 +319,20 @@ function buildDelimiterCell(dashCount: number, alignment: ColumnAlignment): stri
 function formatRow(
   row: string[],
   paddingSpaces: number | null,
-  isDelimiter: boolean
+  isDelimiter: boolean,
+  emptyCellFormatMode: EmptyCellFormatMode = DEFAULT_SETTINGS.emptyCellFormatMode
 ): string {
+  const collapseEmptyCell = !isDelimiter && emptyCellFormatMode === "single";
+
   if (paddingSpaces === null) {
-    const minimal = row.map((cell) => ` ${cell.trim()} `);
+    const minimal = row.map((cell) => {
+      const value = cell.trim();
+      if (value === "" && collapseEmptyCell) {
+        return " ";
+      }
+
+      return ` ${value} `;
+    });
     return `|${minimal.join("|")}|`;
   }
 
@@ -328,6 +346,10 @@ function formatRow(
     }
 
     const value = cell.trim();
+    if (value === "" && collapseEmptyCell && paddingSpaces > 0) {
+      return " ";
+    }
+
     return `${left}${value}${right}`;
   });
 

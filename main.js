@@ -31,7 +31,8 @@ var DEFAULT_SETTINGS = {
   dashCount: null,
   editingAssistEnabled: true,
   modifyFormatDelaySeconds: 3,
-  tableIndentFormatMode: "preserve"
+  tableIndentFormatMode: "preserve",
+  emptyCellFormatMode: "pad"
 };
 function formatMarkdownTables(content, settings) {
   const lines = content.split(/\r?\n/);
@@ -220,11 +221,15 @@ function formatTableBlock(lines, settings, prefix) {
   const formattedRows = [];
   for (let rowIndex = 0; rowIndex < normalizedRows.length; rowIndex += 1) {
     if (rowIndex === 1) {
-      formattedRows.push(formatRow(delimiterRow, settings.paddingSpaces, true));
+      formattedRows.push(
+        formatRow(delimiterRow, settings.paddingSpaces, true, settings.emptyCellFormatMode)
+      );
       continue;
     }
     const row = normalizedRows[rowIndex];
-    formattedRows.push(formatRow(row, settings.paddingSpaces, false));
+    formattedRows.push(
+      formatRow(row, settings.paddingSpaces, false, settings.emptyCellFormatMode)
+    );
   }
   if (!prefix) {
     return formattedRows;
@@ -252,9 +257,16 @@ function buildDelimiterCell(dashCount, alignment) {
   const trailingColon = alignment === "right" || alignment === "center" ? ":" : "";
   return `${leadingColon}${dashes}${trailingColon}`;
 }
-function formatRow(row, paddingSpaces, isDelimiter) {
+function formatRow(row, paddingSpaces, isDelimiter, emptyCellFormatMode = DEFAULT_SETTINGS.emptyCellFormatMode) {
+  const collapseEmptyCell = !isDelimiter && emptyCellFormatMode === "single";
   if (paddingSpaces === null) {
-    const minimal = row.map((cell) => ` ${cell.trim()} `);
+    const minimal = row.map((cell) => {
+      const value = cell.trim();
+      if (value === "" && collapseEmptyCell) {
+        return " ";
+      }
+      return ` ${value} `;
+    });
     return `|${minimal.join("|")}|`;
   }
   const padded = row.map((cell) => {
@@ -265,6 +277,9 @@ function formatRow(row, paddingSpaces, isDelimiter) {
       return `${left}${delimiter}${right}`;
     }
     const value = cell.trim();
+    if (value === "" && collapseEmptyCell && paddingSpaces > 0) {
+      return " ";
+    }
     return `${left}${value}${right}`;
   });
   return `|${padded.join("|")}|`;
@@ -597,6 +612,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     const editingAssistEnabled = typeof loaded.editingAssistEnabled === "boolean" ? loaded.editingAssistEnabled : DEFAULT_SETTINGS.editingAssistEnabled;
     const modifyFormatDelaySeconds = Number.isInteger(loaded.modifyFormatDelaySeconds) && loaded.modifyFormatDelaySeconds >= 1 ? loaded.modifyFormatDelaySeconds : DEFAULT_SETTINGS.modifyFormatDelaySeconds;
     const tableIndentFormatMode = loaded.tableIndentFormatMode === "preserve" || loaded.tableIndentFormatMode === "remove" ? loaded.tableIndentFormatMode : DEFAULT_SETTINGS.tableIndentFormatMode;
+    const emptyCellFormatMode = loaded.emptyCellFormatMode === "pad" || loaded.emptyCellFormatMode === "single" ? loaded.emptyCellFormatMode : DEFAULT_SETTINGS.emptyCellFormatMode;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
@@ -604,7 +620,8 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
       dashCount,
       editingAssistEnabled,
       modifyFormatDelaySeconds,
-      tableIndentFormatMode
+      tableIndentFormatMode,
+      emptyCellFormatMode
     };
   }
   async saveSettings() {
@@ -717,6 +734,19 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
             remove: "Remove table indentation"
           }
         }
+      },
+      {
+        name: "Empty cell formatting",
+        desc: "Choose how an empty cell is padded. Padded keeps one space on each side, giving two spaces. Single space emits one space, which is what markdownlint's MD060 rule expects.",
+        control: {
+          type: "dropdown",
+          key: "emptyCellFormatMode",
+          defaultValue: DEFAULT_SETTINGS.emptyCellFormatMode,
+          options: {
+            pad: 'Padded, "|  |"',
+            single: 'Single space, "| |"'
+          }
+        }
       }
     ];
   }
@@ -730,6 +760,8 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
         return String(this.plugin.settings.modifyFormatDelaySeconds);
       case "tableIndentFormatMode":
         return this.plugin.settings.tableIndentFormatMode;
+      case "emptyCellFormatMode":
+        return this.plugin.settings.emptyCellFormatMode;
       default:
         return void 0;
     }
@@ -786,6 +818,12 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
       case "tableIndentFormatMode": {
         const mode = value === "preserve" ? "preserve" : "remove";
         this.plugin.settings.tableIndentFormatMode = mode;
+        await this.plugin.saveSettings();
+        return;
+      }
+      case "emptyCellFormatMode": {
+        const mode = value === "single" ? "single" : "pad";
+        this.plugin.settings.emptyCellFormatMode = mode;
         await this.plugin.saveSettings();
         return;
       }

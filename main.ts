@@ -461,6 +461,11 @@ export default class TableFormatterPlugin extends Plugin {
       ? loaded.tableIndentFormatMode
       : DEFAULT_SETTINGS.tableIndentFormatMode;
 
+    const emptyCellFormatMode = loaded.emptyCellFormatMode === "pad"
+      || loaded.emptyCellFormatMode === "single"
+      ? loaded.emptyCellFormatMode
+      : DEFAULT_SETTINGS.emptyCellFormatMode;
+
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
@@ -468,7 +473,8 @@ export default class TableFormatterPlugin extends Plugin {
       dashCount,
       editingAssistEnabled,
       modifyFormatDelaySeconds,
-      tableIndentFormatMode
+      tableIndentFormatMode,
+      emptyCellFormatMode
     };
   }
 
@@ -597,6 +603,20 @@ class TableFormatterSettingTab extends PluginSettingTab {
             remove: "Remove table indentation"
           }
         }
+      },
+      {
+        name: "Empty cell formatting",
+        desc: "Choose how an empty cell is padded. Padded keeps one space on each side, giving two spaces. "
+          + "Single space emits one space, which is what markdownlint's MD060 rule expects.",
+        control: {
+          type: "dropdown",
+          key: "emptyCellFormatMode",
+          defaultValue: DEFAULT_SETTINGS.emptyCellFormatMode,
+          options: {
+            pad: "Padded, \"|  |\"",
+            single: "Single space, \"| |\""
+          }
+        }
       }
     ];
   }
@@ -615,6 +635,8 @@ class TableFormatterSettingTab extends PluginSettingTab {
         return String(this.plugin.settings.modifyFormatDelaySeconds);
       case "tableIndentFormatMode":
         return this.plugin.settings.tableIndentFormatMode;
+      case "emptyCellFormatMode":
+        return this.plugin.settings.emptyCellFormatMode;
       default:
         return undefined;
     }
@@ -672,6 +694,12 @@ class TableFormatterSettingTab extends PluginSettingTab {
       case "tableIndentFormatMode": {
         const mode = value === "preserve" ? "preserve" : "remove";
         this.plugin.settings.tableIndentFormatMode = mode;
+        await this.plugin.saveSettings();
+        return;
+      }
+      case "emptyCellFormatMode": {
+        const mode = value === "single" ? "single" : "pad";
+        this.plugin.settings.emptyCellFormatMode = mode;
         await this.plugin.saveSettings();
         return;
       }

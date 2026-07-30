@@ -104,3 +104,54 @@ test("escaped pipes inside wiki links and embeds are not treated as column separ
   ].join("\n");
   assert.equal(format(input), expected);
 });
+
+test("empty cells keep both padding spaces by default", () => {
+  const input = ["|  |  |", "| :- | :- |", "| a | b |"].join("\n");
+  const expected = ["|  |  |", "| :--- | :--- |", "| a | b |"].join("\n");
+  assert.equal(format(input), expected);
+});
+
+test("single mode emits one space for an empty cell and keeps padding elsewhere", () => {
+  const settings: TableFormatterSettings = { ...AUTO, emptyCellFormatMode: "single" };
+  const input = ["|  |  |", "| :- | :- |", "| a | b |"].join("\n");
+  const expected = ["| | |", "| :--- | :--- |", "| a | b |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("single mode collapses only the empty cells of a mixed row", () => {
+  const settings: TableFormatterSettings = { ...AUTO, emptyCellFormatMode: "single" };
+  const input = ["| A | B |", "| - | - |", "| a |  |"].join("\n");
+  const expected = ["| A | B |", "| --- | --- |", "| a | |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("single mode leaves the delimiter row untouched", () => {
+  const settings: TableFormatterSettings = { ...AUTO, emptyCellFormatMode: "single" };
+  const input = ["|  |  |", "| --- | --- |", "|  | b |"].join("\n");
+  const formatted = format(input, settings);
+  assert.equal(formatted.split("\n")[1], "| --- | --- |");
+});
+
+test("single mode applies to a fixed padding width", () => {
+  const settings: TableFormatterSettings = {
+    ...AUTO,
+    paddingSpaces: 2,
+    dashCount: 3,
+    emptyCellFormatMode: "single"
+  };
+  const input = ["| A | B |", "| - | - |", "| a |  |"].join("\n");
+  const expected = ["|  A  |  B  |", "|  ---  |  ---  |", "|  a  | |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("single mode does not add padding when paddingSpaces is zero", () => {
+  const settings: TableFormatterSettings = {
+    ...AUTO,
+    paddingSpaces: 0,
+    dashCount: 3,
+    emptyCellFormatMode: "single"
+  };
+  const input = ["| A | B |", "| - | - |", "| a |  |"].join("\n");
+  const expected = ["|A|B|", "|---|---|", "|a||"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
