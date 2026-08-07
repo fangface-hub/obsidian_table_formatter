@@ -902,6 +902,14 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
+      new import_obsidian.Setting(containerEl).setName("Empty cell formatting").setDesc(
+        "Choose how an empty cell is padded. Padded keeps one space on each side, giving two spaces. Single space emits one space, which is what markdownlint's MD060 rule expects."
+      ).addDropdown((dropdown) => {
+        dropdown.addOption("pad", 'Padded, "|  |"').addOption("single", 'Single space, "| |"').setValue(this.plugin.settings.emptyCellFormatMode).onChange(async (value) => {
+          this.plugin.settings.emptyCellFormatMode = value === "single" ? "single" : "pad";
+          await this.plugin.saveSettings();
+        });
+      });
     } catch (error) {
       console.error("Error displaying settings:", error);
     }
