@@ -37,6 +37,9 @@ Open: `Settings -> Community plugins -> Table Formatter`
 - `Table indentation formatting`
   - `Preserve table indentation`: indented tables are excluded from formatting
   - `Remove table indentation`: indented tables are formatted and indentation is removed
+- `Empty cell formatting`
+  - `Padded, "|  |"`: unchanged, |  |
+  - `Single space, "| |"`: | |, which MD060 compact accepts
 
 ## Images
 
