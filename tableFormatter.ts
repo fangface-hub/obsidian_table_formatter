@@ -5,6 +5,8 @@ export interface TableFormatterSettings {
   modifyFormatDelaySeconds: number;
   tableIndentFormatMode: TableIndentFormatMode;
   emptyCellFormatMode: EmptyCellFormatMode;
+  indentedTablePreviewEnabled: boolean;
+  tableIndentWithTabEnabled: boolean;
 }
 
 export type TableIndentFormatMode = "preserve" | "remove";
@@ -17,7 +19,9 @@ export const DEFAULT_SETTINGS: TableFormatterSettings = {
   editingAssistEnabled: true,
   modifyFormatDelaySeconds: 3,
   tableIndentFormatMode: "preserve",
-  emptyCellFormatMode: "pad"
+  emptyCellFormatMode: "pad",
+  indentedTablePreviewEnabled: true,
+  tableIndentWithTabEnabled: true
 };
 
 export type ColumnAlignment = "none" | "left" | "right" | "center";
@@ -204,7 +208,7 @@ export function parseRowLayout(line: string): RowLayout | null {
 
   let body = trimmed;
   const hasLeadingPipe = body.startsWith("|");
-  const hasTrailingPipe = body.endsWith("|");
+  const hasTrailingPipe = body.endsWith("|") && !isEscapedPipe(body, body.length - 1);
 
   if (hasLeadingPipe) {
     body = body.slice(1);

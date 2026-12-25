@@ -1,10 +1,41 @@
-import { hasUnescapedPipe, isDelimiterRow, splitRow } from "./tableFormatter";
+import { Text } from "@codemirror/state";
+import { hasUnescapedPipe, isDelimiterRow, parseRowLayout, splitRow } from "./tableFormatter";
 
 export interface IndentedTable {
   startLine: number;
   endLine: number;
   indentation: number;
   markdown: string;
+}
+
+export function getIndentedTableCellPosition(
+  doc: Text,
+  table: IndentedTable,
+  rowIndex: number,
+  cellIndex: number
+): number | null {
+  if (!Number.isInteger(rowIndex) || !Number.isInteger(cellIndex) || rowIndex < 0 || cellIndex < 0) {
+    return null;
+  }
+
+  const lineNumber = table.startLine + (rowIndex === 0 ? 0 : rowIndex + 1) + 1;
+  if (lineNumber > table.endLine + 1 || lineNumber > doc.lines) {
+    return null;
+  }
+
+  const line = doc.line(lineNumber);
+  const layout = parseRowLayout(line.text);
+  if (!layout) {
+    return null;
+  }
+
+  const cell = layout.cells[cellIndex];
+  if (!cell) {
+    return line.to;
+  }
+  const trimmedStart = line.text.trimStart();
+  const leading = line.text.length - trimmedStart.length;
+  return line.from + leading + (trimmedStart.startsWith("|") ? 1 : 0) + cell.contentStart;
 }
 
 function indentationWidth(text: string): number {
@@ -16,6 +47,14 @@ function indentationWidth(text: string): number {
 }
 
 export function findIndentedTables(lines: string[]): IndentedTable[] {
+  return findTables(lines, true);
+}
+
+export function findTablesForIndentation(lines: string[]): IndentedTable[] {
+  return findTables(lines, false);
+}
+
+function findTables(lines: string[], nestedOnly: boolean): IndentedTable[] {
   const tables: IndentedTable[] = [];
   const listIndents: number[] = [];
   let fence: { marker: string; length: number } | null = null;
@@ -99,7 +138,7 @@ export function findIndentedTables(lines: string[]): IndentedTable[] {
     }
 
     const listIndent = listIndents[listIndents.length - 1];
-    if (listIndent === undefined || indent >= listIndent + 4 || i + 1 >= lines.length) {
+    if ((nestedOnly && (listIndent === undefined || indent >= listIndent + 4)) || i + 1 >= lines.length) {
       continue;
     }
 

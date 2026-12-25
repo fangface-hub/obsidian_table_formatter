@@ -1,7 +1,9 @@
+import { Extension } from "@codemirror/state";
 import {
   App,
   EditorChange,
   EditorPosition,
+  editorInfoField,
   MarkdownView,
   Modal,
   Notice,
@@ -21,6 +23,7 @@ import {
   parseRowLayout
 } from "./tableFormatter";
 import { indentedTablePreview } from "./indentedTablePreview";
+import { tableIndentKeymap } from "./tableIndent";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -32,11 +35,26 @@ export default class TableFormatterPlugin extends Plugin {
   private modifyFormatTimers = new Map<string, number>();
   private toggleRibbonEl: HTMLElement | null = null;
   private toggleStatusBarEl: HTMLElement | null = null;
+  private readonly indentedPreviewExtension = indentedTablePreview(this.app);
+  private readonly indentedPreviewExtensions: Extension[] = [];
+  private readonly tableIndentExtension = tableIndentKeymap((state) => state.field(editorInfoField, false)?.editor);
+  private readonly tableIndentExtensions: Extension[] = [];
 
   async onload(): Promise<void> {
     await this.loadSettings();
 
-    this.registerEditorExtension(indentedTablePreview(this.app));
+    this.indentedPreviewExtensions.length = 0;
+    if (this.settings.indentedTablePreviewEnabled) {
+      this.indentedPreviewExtensions.push(this.indentedPreviewExtension);
+    }
+    this.tableIndentExtensions.length = 0;
+    if (this.settings.tableIndentWithTabEnabled) {
+      this.tableIndentExtensions.push(this.tableIndentExtension);
+    }
+    this.registerEditorExtension([
+      this.indentedPreviewExtensions,
+      this.tableIndentExtensions
+    ]);
 
     try {
       this.addSettingTab(new TableFormatterSettingTab(this.app, this));
@@ -469,6 +487,14 @@ export default class TableFormatterPlugin extends Plugin {
       ? loaded.emptyCellFormatMode
       : DEFAULT_SETTINGS.emptyCellFormatMode;
 
+    const indentedTablePreviewEnabled = typeof loaded.indentedTablePreviewEnabled === "boolean"
+      ? loaded.indentedTablePreviewEnabled
+      : DEFAULT_SETTINGS.indentedTablePreviewEnabled;
+
+    const tableIndentWithTabEnabled = typeof loaded.tableIndentWithTabEnabled === "boolean"
+      ? loaded.tableIndentWithTabEnabled
+      : DEFAULT_SETTINGS.tableIndentWithTabEnabled;
+
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
@@ -477,12 +503,42 @@ export default class TableFormatterPlugin extends Plugin {
       editingAssistEnabled,
       modifyFormatDelaySeconds,
       tableIndentFormatMode,
-      emptyCellFormatMode
+      emptyCellFormatMode,
+      indentedTablePreviewEnabled,
+      tableIndentWithTabEnabled
     };
   }
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
+  }
+
+  async setIndentedTablePreviewEnabled(enabled: boolean): Promise<void> {
+    if (enabled === this.settings.indentedTablePreviewEnabled) {
+      return;
+    }
+    this.settings.indentedTablePreviewEnabled = enabled;
+    this.indentedPreviewExtensions.splice(
+      0,
+      this.indentedPreviewExtensions.length,
+      ...(enabled ? [this.indentedPreviewExtension] : [])
+    );
+    this.app.workspace.updateOptions();
+    await this.saveSettings();
+  }
+
+  async setTableIndentWithTabEnabled(enabled: boolean): Promise<void> {
+    if (enabled === this.settings.tableIndentWithTabEnabled) {
+      return;
+    }
+    this.settings.tableIndentWithTabEnabled = enabled;
+    this.tableIndentExtensions.splice(
+      0,
+      this.tableIndentExtensions.length,
+      ...(enabled ? [this.tableIndentExtension] : [])
+    );
+    this.app.workspace.updateOptions();
+    await this.saveSettings();
   }
 
   refreshToggleRibbonButton(): void {
@@ -595,6 +651,24 @@ class TableFormatterSettingTab extends PluginSettingTab {
         }
       },
       {
+        name: "Render indented tables in Live Preview",
+        desc: "Render tables nested under list items in Live Preview. This does not control automatic formatting.",
+        control: {
+          type: "toggle",
+          key: "indentedTablePreviewEnabled",
+          defaultValue: DEFAULT_SETTINGS.indentedTablePreviewEnabled
+        }
+      },
+      {
+        name: "Indent selected tables with Tab",
+        desc: "Use Tab and Shift+Tab to indent or outdent selected table lines. When disabled, Obsidian handles these keys.",
+        control: {
+          type: "toggle",
+          key: "tableIndentWithTabEnabled",
+          defaultValue: DEFAULT_SETTINGS.tableIndentWithTabEnabled
+        }
+      },
+      {
         name: "Table indentation formatting",
         desc: "Choose whether table indentation should be preserved or removed during formatting.",
         control: {
@@ -636,6 +710,10 @@ class TableFormatterSettingTab extends PluginSettingTab {
           : String(this.plugin.settings.dashCount);
       case "modifyFormatDelaySeconds":
         return String(this.plugin.settings.modifyFormatDelaySeconds);
+      case "indentedTablePreviewEnabled":
+        return this.plugin.settings.indentedTablePreviewEnabled;
+      case "tableIndentWithTabEnabled":
+        return this.plugin.settings.tableIndentWithTabEnabled;
       case "tableIndentFormatMode":
         return this.plugin.settings.tableIndentFormatMode;
       case "emptyCellFormatMode":
@@ -693,6 +771,18 @@ class TableFormatterSettingTab extends PluginSettingTab {
         this.plugin.settings.editingAssistEnabled = Boolean(value);
         await this.plugin.saveSettings();
         this.plugin.refreshToggleRibbonButton();
+        return;
+      case "indentedTablePreviewEnabled":
+        if (typeof value !== "boolean") {
+          throw new TypeError("Indented table preview setting must be a boolean.");
+        }
+        await this.plugin.setIndentedTablePreviewEnabled(value);
+        return;
+      case "tableIndentWithTabEnabled":
+        if (typeof value !== "boolean") {
+          throw new TypeError("Table indentation with Tab setting must be a boolean.");
+        }
+        await this.plugin.setTableIndentWithTabEnabled(value);
         return;
       case "tableIndentFormatMode": {
         const mode = value === "preserve" ? "preserve" : "remove";
@@ -807,6 +897,28 @@ class TableFormatterSettingTab extends PluginSettingTab {
               this.plugin.settings.editingAssistEnabled = value;
               await this.plugin.saveSettings();
               this.plugin.refreshToggleRibbonButton();
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("Render indented tables in Live Preview")
+        .setDesc("Render tables nested under list items in Live Preview. This does not control automatic formatting.")
+        .addToggle((toggle) => {
+          toggle
+            .setValue(this.plugin.settings.indentedTablePreviewEnabled)
+            .onChange(async (value) => {
+              await this.plugin.setIndentedTablePreviewEnabled(value);
+            });
+        });
+
+      new Setting(containerEl)
+        .setName("Indent selected tables with Tab")
+        .setDesc("Use Tab and Shift+Tab to indent or outdent selected table lines. When disabled, Obsidian handles these keys.")
+        .addToggle((toggle) => {
+          toggle
+            .setValue(this.plugin.settings.tableIndentWithTabEnabled)
+            .onChange(async (value) => {
+              await this.plugin.setTableIndentWithTabEnabled(value);
             });
         });
 

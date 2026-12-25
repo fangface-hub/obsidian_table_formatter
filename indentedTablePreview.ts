@@ -2,7 +2,7 @@ import { Extension } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { App, Component, editorInfoField, editorLivePreviewField, MarkdownRenderer } from "obsidian";
 import { indentedTableDecorations } from "./indentedTableDecorations";
-import { IndentedTable } from "./indentedTables";
+import { getIndentedTableCellPosition, IndentedTable } from "./indentedTables";
 
 const components = new WeakMap<HTMLElement, Component>();
 
@@ -19,6 +19,8 @@ class TableWidget extends WidgetType {
   eq(other: TableWidget): boolean {
     return this.from === other.from &&
       this.sourcePath === other.sourcePath &&
+      this.table.startLine === other.table.startLine &&
+      this.table.endLine === other.table.endLine &&
       this.table.indentation === other.table.indentation &&
       this.table.markdown === other.table.markdown;
   }
@@ -45,7 +47,24 @@ class TableWidget extends WidgetType {
       if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {
         return;
       }
-      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: false });
+      let anchor = this.from;
+      if (event.target instanceof Element) {
+        const table = element.querySelector("table");
+        let cell = event.target.closest<HTMLTableCellElement>("td, th");
+        while (cell && cell.closest("table") !== table) {
+          cell = cell.closest("table")?.parentElement?.closest<HTMLTableCellElement>("td, th") ?? null;
+        }
+        if (cell && table && element.contains(cell)) {
+          const row = cell.closest<HTMLTableRowElement>("tr");
+          const position = row && getIndentedTableCellPosition(view.state.doc, this.table, row.rowIndex, cell.cellIndex);
+          if (position === null) {
+            console.error("Table Formatter: failed to locate clicked table cell");
+            return;
+          }
+          anchor = position;
+        }
+      }
+      view.dispatch({ selection: { anchor }, scrollIntoView: false });
       view.focus();
     });
     return element;

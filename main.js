@@ -32,7 +32,9 @@ var DEFAULT_SETTINGS = {
   editingAssistEnabled: true,
   modifyFormatDelaySeconds: 3,
   tableIndentFormatMode: "preserve",
-  emptyCellFormatMode: "pad"
+  emptyCellFormatMode: "pad",
+  indentedTablePreviewEnabled: true,
+  tableIndentWithTabEnabled: true
 };
 function formatMarkdownTables(content, settings) {
   const lines = content.split(/\r?\n/);
@@ -165,7 +167,7 @@ function parseRowLayout(line) {
   }
   let body = trimmed;
   const hasLeadingPipe = body.startsWith("|");
-  const hasTrailingPipe = body.endsWith("|");
+  const hasTrailingPipe = body.endsWith("|") && !isEscapedPipe(body, body.length - 1);
   if (hasLeadingPipe) {
     body = body.slice(1);
   }
@@ -298,6 +300,27 @@ var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 
 // indentedTables.ts
+function getIndentedTableCellPosition(doc, table, rowIndex, cellIndex) {
+  if (!Number.isInteger(rowIndex) || !Number.isInteger(cellIndex) || rowIndex < 0 || cellIndex < 0) {
+    return null;
+  }
+  const lineNumber = table.startLine + (rowIndex === 0 ? 0 : rowIndex + 1) + 1;
+  if (lineNumber > table.endLine + 1 || lineNumber > doc.lines) {
+    return null;
+  }
+  const line = doc.line(lineNumber);
+  const layout = parseRowLayout(line.text);
+  if (!layout) {
+    return null;
+  }
+  const cell = layout.cells[cellIndex];
+  if (!cell) {
+    return line.to;
+  }
+  const trimmedStart = line.text.trimStart();
+  const leading = line.text.length - trimmedStart.length;
+  return line.from + leading + (trimmedStart.startsWith("|") ? 1 : 0) + cell.contentStart;
+}
 function indentationWidth(text) {
   let width = 0;
   for (const char of text) {
@@ -306,6 +329,12 @@ function indentationWidth(text) {
   return width;
 }
 function findIndentedTables(lines) {
+  return findTables(lines, true);
+}
+function findTablesForIndentation(lines) {
+  return findTables(lines, false);
+}
+function findTables(lines, nestedOnly) {
   const tables = [];
   const listIndents = [];
   let fence = null;
@@ -383,7 +412,7 @@ function findIndentedTables(lines) {
       continue;
     }
     const listIndent = listIndents[listIndents.length - 1];
-    if (listIndent === void 0 || indent >= listIndent + 4 || i + 1 >= lines.length) {
+    if (nestedOnly && (listIndent === void 0 || indent >= listIndent + 4) || i + 1 >= lines.length) {
       continue;
     }
     const delimiter = lines[i + 1];
@@ -466,7 +495,7 @@ var TableWidget = class extends import_view2.WidgetType {
     this.sourcePath = sourcePath;
   }
   eq(other) {
-    return this.from === other.from && this.sourcePath === other.sourcePath && this.table.indentation === other.table.indentation && this.table.markdown === other.table.markdown;
+    return this.from === other.from && this.sourcePath === other.sourcePath && this.table.startLine === other.table.startLine && this.table.endLine === other.table.endLine && this.table.indentation === other.table.indentation && this.table.markdown === other.table.markdown;
   }
   toDOM(view) {
     const element = document.createElement("div");
@@ -487,7 +516,24 @@ var TableWidget = class extends import_view2.WidgetType {
       if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {
         return;
       }
-      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: false });
+      let anchor = this.from;
+      if (event.target instanceof Element) {
+        const table = element.querySelector("table");
+        let cell = event.target.closest("td, th");
+        while (cell && cell.closest("table") !== table) {
+          cell = cell.closest("table")?.parentElement?.closest("td, th") ?? null;
+        }
+        if (cell && table && element.contains(cell)) {
+          const row = cell.closest("tr");
+          const position = row && getIndentedTableCellPosition(view.state.doc, this.table, row.rowIndex, cell.cellIndex);
+          if (position === null) {
+            console.error("Table Formatter: failed to locate clicked table cell");
+            return;
+          }
+          anchor = position;
+        }
+      }
+      view.dispatch({ selection: { anchor }, scrollIntoView: false });
       view.focus();
     });
     return element;
@@ -509,6 +555,50 @@ function indentedTablePreview(app) {
   );
 }
 
+// tableIndent.ts
+var import_state2 = require("@codemirror/state");
+var import_view3 = require("@codemirror/view");
+function indentSelectedTable(view, outdent, getEditor) {
+  const state = view.state;
+  if (state.readOnly || state.selection.ranges.length !== 1) {
+    return false;
+  }
+  const selection = state.selection.main;
+  if (selection.empty) {
+    return false;
+  }
+  const start = state.doc.lineAt(selection.from);
+  const end = state.doc.lineAt(selection.to);
+  const endsAtNextLine = selection.to === end.from && end.number > start.number;
+  const last = endsAtNextLine ? state.doc.line(end.number - 1) : end;
+  if (selection.from !== start.from || !endsAtNextLine && selection.to !== last.to) {
+    return false;
+  }
+  const table = findTablesForIndentation(state.doc.toString().split("\n")).find(
+    (candidate) => candidate.startLine === start.number - 1 && candidate.endLine === last.number - 1
+  );
+  const editor = getEditor(state);
+  if (!table || !editor) {
+    return false;
+  }
+  editor.exec(outdent ? "indentLess" : "indentMore");
+  const newStart = view.state.doc.line(start.number).from;
+  const newEnd = endsAtNextLine ? view.state.doc.line(last.number + 1).from : view.state.doc.line(last.number).to;
+  view.dispatch({
+    selection: selection.anchor <= selection.head ? { anchor: newStart, head: newEnd } : { anchor: newEnd, head: newStart }
+  });
+  return true;
+}
+function tableIndentKeymap(getEditor) {
+  return import_state2.Prec.highest(import_view3.keymap.of([
+    {
+      key: "Tab",
+      run: (view) => indentSelectedTable(view, false, getEditor),
+      shift: (view) => indentSelectedTable(view, true, getEditor)
+    }
+  ]));
+}
+
 // main.ts
 function isRecord(value) {
   return typeof value === "object" && value !== null;
@@ -521,10 +611,25 @@ var TableFormatterPlugin = class extends import_obsidian2.Plugin {
     this.modifyFormatTimers = /* @__PURE__ */ new Map();
     this.toggleRibbonEl = null;
     this.toggleStatusBarEl = null;
+    this.indentedPreviewExtension = indentedTablePreview(this.app);
+    this.indentedPreviewExtensions = [];
+    this.tableIndentExtension = tableIndentKeymap((state) => state.field(import_obsidian2.editorInfoField, false)?.editor);
+    this.tableIndentExtensions = [];
   }
   async onload() {
     await this.loadSettings();
-    this.registerEditorExtension(indentedTablePreview(this.app));
+    this.indentedPreviewExtensions.length = 0;
+    if (this.settings.indentedTablePreviewEnabled) {
+      this.indentedPreviewExtensions.push(this.indentedPreviewExtension);
+    }
+    this.tableIndentExtensions.length = 0;
+    if (this.settings.tableIndentWithTabEnabled) {
+      this.tableIndentExtensions.push(this.tableIndentExtension);
+    }
+    this.registerEditorExtension([
+      this.indentedPreviewExtensions,
+      this.tableIndentExtensions
+    ]);
     try {
       this.addSettingTab(new TableFormatterSettingTab(this.app, this));
     } catch (error) {
@@ -838,6 +943,8 @@ var TableFormatterPlugin = class extends import_obsidian2.Plugin {
     const modifyFormatDelaySeconds = Number.isInteger(loaded.modifyFormatDelaySeconds) && loaded.modifyFormatDelaySeconds >= 1 ? loaded.modifyFormatDelaySeconds : DEFAULT_SETTINGS.modifyFormatDelaySeconds;
     const tableIndentFormatMode = loaded.tableIndentFormatMode === "preserve" || loaded.tableIndentFormatMode === "remove" ? loaded.tableIndentFormatMode : DEFAULT_SETTINGS.tableIndentFormatMode;
     const emptyCellFormatMode = loaded.emptyCellFormatMode === "pad" || loaded.emptyCellFormatMode === "single" ? loaded.emptyCellFormatMode : DEFAULT_SETTINGS.emptyCellFormatMode;
+    const indentedTablePreviewEnabled = typeof loaded.indentedTablePreviewEnabled === "boolean" ? loaded.indentedTablePreviewEnabled : DEFAULT_SETTINGS.indentedTablePreviewEnabled;
+    const tableIndentWithTabEnabled = typeof loaded.tableIndentWithTabEnabled === "boolean" ? loaded.tableIndentWithTabEnabled : DEFAULT_SETTINGS.tableIndentWithTabEnabled;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...loaded,
@@ -846,11 +953,39 @@ var TableFormatterPlugin = class extends import_obsidian2.Plugin {
       editingAssistEnabled,
       modifyFormatDelaySeconds,
       tableIndentFormatMode,
-      emptyCellFormatMode
+      emptyCellFormatMode,
+      indentedTablePreviewEnabled,
+      tableIndentWithTabEnabled
     };
   }
   async saveSettings() {
     await this.saveData(this.settings);
+  }
+  async setIndentedTablePreviewEnabled(enabled) {
+    if (enabled === this.settings.indentedTablePreviewEnabled) {
+      return;
+    }
+    this.settings.indentedTablePreviewEnabled = enabled;
+    this.indentedPreviewExtensions.splice(
+      0,
+      this.indentedPreviewExtensions.length,
+      ...enabled ? [this.indentedPreviewExtension] : []
+    );
+    this.app.workspace.updateOptions();
+    await this.saveSettings();
+  }
+  async setTableIndentWithTabEnabled(enabled) {
+    if (enabled === this.settings.tableIndentWithTabEnabled) {
+      return;
+    }
+    this.settings.tableIndentWithTabEnabled = enabled;
+    this.tableIndentExtensions.splice(
+      0,
+      this.tableIndentExtensions.length,
+      ...enabled ? [this.tableIndentExtension] : []
+    );
+    this.app.workspace.updateOptions();
+    await this.saveSettings();
   }
   refreshToggleRibbonButton() {
     const enabled = this.settings.editingAssistEnabled;
@@ -948,6 +1083,24 @@ var TableFormatterSettingTab = class extends import_obsidian2.PluginSettingTab {
         }
       },
       {
+        name: "Render indented tables in Live Preview",
+        desc: "Render tables nested under list items in Live Preview. This does not control automatic formatting.",
+        control: {
+          type: "toggle",
+          key: "indentedTablePreviewEnabled",
+          defaultValue: DEFAULT_SETTINGS.indentedTablePreviewEnabled
+        }
+      },
+      {
+        name: "Indent selected tables with Tab",
+        desc: "Use Tab and Shift+Tab to indent or outdent selected table lines. When disabled, Obsidian handles these keys.",
+        control: {
+          type: "toggle",
+          key: "tableIndentWithTabEnabled",
+          defaultValue: DEFAULT_SETTINGS.tableIndentWithTabEnabled
+        }
+      },
+      {
         name: "Table indentation formatting",
         desc: "Choose whether table indentation should be preserved or removed during formatting.",
         control: {
@@ -983,6 +1136,10 @@ var TableFormatterSettingTab = class extends import_obsidian2.PluginSettingTab {
         return this.plugin.settings.dashCount === null ? "" : String(this.plugin.settings.dashCount);
       case "modifyFormatDelaySeconds":
         return String(this.plugin.settings.modifyFormatDelaySeconds);
+      case "indentedTablePreviewEnabled":
+        return this.plugin.settings.indentedTablePreviewEnabled;
+      case "tableIndentWithTabEnabled":
+        return this.plugin.settings.tableIndentWithTabEnabled;
       case "tableIndentFormatMode":
         return this.plugin.settings.tableIndentFormatMode;
       case "emptyCellFormatMode":
@@ -1039,6 +1196,18 @@ var TableFormatterSettingTab = class extends import_obsidian2.PluginSettingTab {
         this.plugin.settings.editingAssistEnabled = Boolean(value);
         await this.plugin.saveSettings();
         this.plugin.refreshToggleRibbonButton();
+        return;
+      case "indentedTablePreviewEnabled":
+        if (typeof value !== "boolean") {
+          throw new TypeError("Indented table preview setting must be a boolean.");
+        }
+        await this.plugin.setIndentedTablePreviewEnabled(value);
+        return;
+      case "tableIndentWithTabEnabled":
+        if (typeof value !== "boolean") {
+          throw new TypeError("Table indentation with Tab setting must be a boolean.");
+        }
+        await this.plugin.setTableIndentWithTabEnabled(value);
         return;
       case "tableIndentFormatMode": {
         const mode = value === "preserve" ? "preserve" : "remove";
@@ -1119,6 +1288,16 @@ var TableFormatterSettingTab = class extends import_obsidian2.PluginSettingTab {
           this.plugin.settings.editingAssistEnabled = value;
           await this.plugin.saveSettings();
           this.plugin.refreshToggleRibbonButton();
+        });
+      });
+      new import_obsidian2.Setting(containerEl).setName("Render indented tables in Live Preview").setDesc("Render tables nested under list items in Live Preview. This does not control automatic formatting.").addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.indentedTablePreviewEnabled).onChange(async (value) => {
+          await this.plugin.setIndentedTablePreviewEnabled(value);
+        });
+      });
+      new import_obsidian2.Setting(containerEl).setName("Indent selected tables with Tab").setDesc("Use Tab and Shift+Tab to indent or outdent selected table lines. When disabled, Obsidian handles these keys.").addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.tableIndentWithTabEnabled).onChange(async (value) => {
+          await this.plugin.setTableIndentWithTabEnabled(value);
         });
       });
       new import_obsidian2.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether table indentation should be preserved or removed during formatting.").addDropdown((dropdown) => {
