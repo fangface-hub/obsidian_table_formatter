@@ -9,6 +9,7 @@ An Obsidian plugin for formatting Markdown tables on save.
 - Waits for a pause in typing (3 seconds by default, configurable) before auto-formatting, so it does not interfere with ongoing edits. Because the wait restarts on every change, the formatter also runs after edits Obsidian itself makes to the file, such as re-padding a table edited through the Live Preview table editor.
 - Applies edits through the open editor, so the cursor stays in place and Obsidian does not report the file as externally modified.
 - Leaves the table the cursor is in untouched during auto-format and reformats it once the cursor has moved out of it, so cell editing is never interrupted. The manual command always formats everything.
+- Renders tables nested under list items in Live Preview without changing the note. Click a rendered table to edit its Markdown; it renders again when the cursor leaves it. Source mode and Reading view are unchanged.
 - Lets you format manually with the ribbon button (table icon) or the command palette.
 - Can format every Markdown file in the vault at once with the command "Format tables in all files", which is handy when you first add the plugin to an existing vault. It asks for confirmation first and reports how many files were changed.
 - Adds a ribbon toggle button (power icon) to force-enable/disable auto-format and focus control while editing.
@@ -41,6 +42,8 @@ Open: `Settings -> Community plugins -> Table Formatter`
   - `Padded, "|  |"`: unchanged, |  |
   - `Single space, "| |"`: | |, which MD060 compact accepts
 
+Live Preview rendering supports list-nested tables with equally indented rows and matching header/delimiter column counts. It does not replace Obsidian's native editable table widget. Disable other plugins that render nested tables to avoid overlapping decorations.
+
 ## Images
 
 - Editor screen
@@ -52,6 +55,8 @@ Open: `Settings -> Community plugins -> Table Formatter`
 ![Setting Screen](./setting_image.drawio.svg)
 
 ## Development
+
+Use Node.js 20.19+ (20.x), 22.13+ (22.x), or 24+ to install the development dependencies.
 
 ```bash
 npm install

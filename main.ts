@@ -20,6 +20,7 @@ import {
   looksLikeTableRow,
   parseRowLayout
 } from "./tableFormatter";
+import { indentedTablePreview } from "./indentedTablePreview";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -34,6 +35,8 @@ export default class TableFormatterPlugin extends Plugin {
 
   async onload(): Promise<void> {
     await this.loadSettings();
+
+    this.registerEditorExtension(indentedTablePreview(this.app));
 
     try {
       this.addSettingTab(new TableFormatterSettingTab(this.app, this));

@@ -23,7 +23,7 @@ __export(main_exports, {
   default: () => TableFormatterPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian = require("obsidian");
+var import_obsidian2 = require("obsidian");
 
 // tableFormatter.ts
 var DEFAULT_SETTINGS = {
@@ -108,6 +108,14 @@ function isEscapedPipe(text, index) {
   }
   return backslashCount % 2 === 1;
 }
+function hasUnescapedPipe(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "|" && !isEscapedPipe(text, i)) {
+      return true;
+    }
+  }
+  return false;
+}
 function splitRowIntoParts(text) {
   const parts = [];
   let start = 0;
@@ -134,7 +142,7 @@ function splitRow(line) {
   if (text.startsWith("|")) {
     text = text.slice(1);
   }
-  if (text.endsWith("|")) {
+  if (text.endsWith("|") && !isEscapedPipe(text, text.length - 1)) {
     text = text.slice(0, -1);
   }
   return splitRowIntoParts(text).map((cell) => cell.text.trim());
@@ -281,11 +289,231 @@ function formatRow(row, paddingSpaces, isDelimiter, emptyCellFormatMode = DEFAUL
   return `|${padded.join("|")}|`;
 }
 
+// indentedTablePreview.ts
+var import_view2 = require("@codemirror/view");
+var import_obsidian = require("obsidian");
+
+// indentedTableDecorations.ts
+var import_state = require("@codemirror/state");
+var import_view = require("@codemirror/view");
+
+// indentedTables.ts
+function indentationWidth(text) {
+  let width = 0;
+  for (const char of text) {
+    width += char === "	" ? 4 - width % 4 : 1;
+  }
+  return width;
+}
+function findIndentedTables(lines) {
+  const tables = [];
+  const listIndents = [];
+  let fence = null;
+  let inComment = false;
+  let htmlBlock = null;
+  let inFrontmatter = lines[0]?.trim() === "---";
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (inFrontmatter) {
+      if (i > 0 && /^(?:---|\.\.\.)\s*$/.test(line)) {
+        inFrontmatter = false;
+      }
+      continue;
+    }
+    const trimmed = line.trimStart();
+    if (fence) {
+      const closing = trimmed.match(/^(`+|~+)\s*$/);
+      if (closing && closing[1][0] === fence.marker && closing[1].length >= fence.length) {
+        fence = null;
+      }
+      continue;
+    }
+    if (inComment) {
+      if (line.includes("-->")) {
+        inComment = false;
+      }
+      continue;
+    }
+    const commentStart = line.indexOf("<!--");
+    if (commentStart >= 0) {
+      inComment = line.indexOf("-->", commentStart + 4) < 0;
+      continue;
+    }
+    if (htmlBlock) {
+      if (new RegExp(`</${htmlBlock}\\s*>`, "i").test(line)) {
+        htmlBlock = null;
+      }
+      continue;
+    }
+    const htmlStart = trimmed.match(/^<(pre|script|style|textarea)(?:\s|>|$)/i);
+    if (htmlStart) {
+      if (!new RegExp(`</${htmlStart[1]}\\s*>`, "i").test(trimmed)) {
+        htmlBlock = htmlStart[1];
+      }
+      continue;
+    }
+    if (!trimmed) {
+      continue;
+    }
+    const leading = line.slice(0, line.length - trimmed.length);
+    const indent = indentationWidth(leading);
+    const listMarker = trimmed.match(/^([-+*]|\d{1,9}[.)])([ \t]+)/);
+    while (listIndents.length > 0 && indent < listIndents[listIndents.length - 1]) {
+      listIndents.pop();
+    }
+    if (listMarker) {
+      const parentIndent = listIndents[listIndents.length - 1] ?? 0;
+      if (indent < parentIndent + 4) {
+        const prefix = leading + listMarker[0];
+        const markerIndent = indentationWidth(prefix);
+        const spacing = markerIndent - indent - listMarker[1].length;
+        const contentIndent = spacing <= 4 ? markerIndent : indent + listMarker[1].length + 1;
+        listIndents.push(contentIndent);
+        const content = trimmed.slice(listMarker[0].length);
+        const opening2 = content.match(/^(`{3,}|~{3,})/);
+        if (opening2) {
+          fence = { marker: opening2[1][0], length: opening2[1].length };
+        }
+      }
+      continue;
+    }
+    const opening = trimmed.match(/^(`{3,}|~{3,})/);
+    if (opening) {
+      fence = { marker: opening[1][0], length: opening[1].length };
+      continue;
+    }
+    const listIndent = listIndents[listIndents.length - 1];
+    if (listIndent === void 0 || indent >= listIndent + 4 || i + 1 >= lines.length) {
+      continue;
+    }
+    const delimiter = lines[i + 1];
+    const delimiterLeading = delimiter.match(/^[ \t]*/)?.[0] ?? "";
+    if (indentationWidth(delimiterLeading) !== indent || !hasUnescapedPipe(line) || !isDelimiterRow(delimiter) || splitRow(line).length !== splitRow(delimiter).length) {
+      continue;
+    }
+    let end = i + 1;
+    while (end + 1 < lines.length) {
+      const next = lines[end + 1];
+      const nextLeading = next.match(/^[ \t]*/)?.[0] ?? "";
+      if (indentationWidth(nextLeading) !== indent || !hasUnescapedPipe(next)) {
+        break;
+      }
+      end += 1;
+    }
+    tables.push({
+      startLine: i,
+      endLine: end,
+      indentation: indent,
+      markdown: lines.slice(i, end + 1).map((row) => row.trimStart()).join("\n")
+    });
+    i = end;
+  }
+  return tables;
+}
+
+// indentedTableDecorations.ts
+function indentedTableDecorations(isLivePreview, createWidget) {
+  function decorate(state, tables) {
+    const builder = new import_state.RangeSetBuilder();
+    for (const table of tables) {
+      const from = state.doc.line(table.startLine + 1).from;
+      const to = state.doc.line(table.endLine + 1).to;
+      if (state.selection.ranges.some((selection) => selection.from <= to && selection.to >= from)) {
+        continue;
+      }
+      builder.add(from, to, import_view.Decoration.replace({
+        block: true,
+        widget: createWidget(table, from, state)
+      }));
+    }
+    return builder.finish();
+  }
+  return import_state.StateField.define({
+    create(state) {
+      const livePreview = isLivePreview(state);
+      const tables = livePreview ? findIndentedTables(state.doc.toString().split("\n")) : [];
+      return {
+        tables,
+        livePreview,
+        decorations: livePreview ? decorate(state, tables) : import_view.Decoration.none
+      };
+    },
+    update(value, transaction) {
+      const state = transaction.state;
+      const livePreview = isLivePreview(state);
+      if (!transaction.docChanged && !transaction.selection && livePreview === value.livePreview) {
+        return value;
+      }
+      const tables = livePreview ? transaction.docChanged || !value.livePreview ? findIndentedTables(state.doc.toString().split("\n")) : value.tables : [];
+      return {
+        tables,
+        livePreview,
+        decorations: livePreview ? decorate(state, tables) : import_view.Decoration.none
+      };
+    },
+    provide: (field) => import_view.EditorView.decorations.from(field, (value) => value.decorations)
+  });
+}
+
+// indentedTablePreview.ts
+var components = /* @__PURE__ */ new WeakMap();
+var TableWidget = class extends import_view2.WidgetType {
+  constructor(app, table, from, sourcePath) {
+    super();
+    this.app = app;
+    this.table = table;
+    this.from = from;
+    this.sourcePath = sourcePath;
+  }
+  eq(other) {
+    return this.from === other.from && this.sourcePath === other.sourcePath && this.table.indentation === other.table.indentation && this.table.markdown === other.table.markdown;
+  }
+  toDOM(view) {
+    const element = document.createElement("div");
+    element.className = "markdown-rendered";
+    element.style.paddingInlineStart = `${this.table.indentation}ch`;
+    element.setAttribute("contenteditable", "false");
+    const component = new import_obsidian.Component();
+    component.load();
+    components.set(element, component);
+    void import_obsidian.MarkdownRenderer.render(this.app, this.table.markdown, element, this.sourcePath, component).catch((error) => {
+      console.error("Table Formatter: failed to render indented table", error);
+      element.replaceChildren();
+      const source = document.createElement("pre");
+      source.textContent = this.table.markdown;
+      element.appendChild(source);
+    });
+    element.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {
+        return;
+      }
+      view.dispatch({ selection: { anchor: this.from }, scrollIntoView: false });
+      view.focus();
+    });
+    return element;
+  }
+  destroy(element) {
+    components.get(element)?.unload();
+    components.delete(element);
+  }
+};
+function indentedTablePreview(app) {
+  return indentedTableDecorations(
+    (state) => state.field(import_obsidian.editorLivePreviewField, false) ?? false,
+    (table, from, state) => new TableWidget(
+      app,
+      table,
+      from,
+      state.field(import_obsidian.editorInfoField, false)?.file?.path ?? ""
+    )
+  );
+}
+
 // main.ts
 function isRecord(value) {
   return typeof value === "object" && value !== null;
 }
-var TableFormatterPlugin = class extends import_obsidian.Plugin {
+var TableFormatterPlugin = class extends import_obsidian2.Plugin {
   constructor() {
     super(...arguments);
     this.settings = DEFAULT_SETTINGS;
@@ -296,6 +524,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
   }
   async onload() {
     await this.loadSettings();
+    this.registerEditorExtension(indentedTablePreview(this.app));
     try {
       this.addSettingTab(new TableFormatterSettingTab(this.app, this));
     } catch (error) {
@@ -335,7 +564,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
       }
     });
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (!(file instanceof import_obsidian.TFile) || file.extension !== "md") {
+      if (!(file instanceof import_obsidian2.TFile) || file.extension !== "md") {
         return;
       }
       this.scheduleModifyFormat(file);
@@ -365,7 +594,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     if (!this.settings.editingAssistEnabled) {
       return;
     }
-    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian.MarkdownView);
+    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
     if (!activeView || activeView.file?.path !== file.path) {
       return;
     }
@@ -375,28 +604,28 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     await this.handleModify(file);
   }
   async handleModify(file) {
-    if (!(file instanceof import_obsidian.TFile) || file.extension !== "md") {
+    if (!(file instanceof import_obsidian2.TFile) || file.extension !== "md") {
       return;
     }
     await this.formatFile(file, true);
   }
   async formatActiveFile() {
     const activeFile = this.app.workspace.getActiveFile();
-    if (!(activeFile instanceof import_obsidian.TFile) || activeFile.extension !== "md") {
-      new import_obsidian.Notice("No active Markdown file.");
+    if (!(activeFile instanceof import_obsidian2.TFile) || activeFile.extension !== "md") {
+      new import_obsidian2.Notice("No active Markdown file.");
       return;
     }
     const changed = await this.formatFile(activeFile);
     if (changed) {
-      new import_obsidian.Notice("Tables formatted in active file.");
+      new import_obsidian2.Notice("Tables formatted in active file.");
       return;
     }
-    new import_obsidian.Notice("No table changes were needed.");
+    new import_obsidian2.Notice("No table changes were needed.");
   }
   promptFormatAllFiles() {
     const files = this.app.vault.getMarkdownFiles();
     if (files.length === 0) {
-      new import_obsidian.Notice("No Markdown files to format.");
+      new import_obsidian2.Notice("No Markdown files to format.");
       return;
     }
     new ConfirmFormatAllModal(this.app, files.length, () => {
@@ -406,7 +635,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
   async formatAllFiles() {
     const files = this.app.vault.getMarkdownFiles();
     if (files.length === 0) {
-      new import_obsidian.Notice("No Markdown files to format.");
+      new import_obsidian2.Notice("No Markdown files to format.");
       return;
     }
     let changed = 0;
@@ -422,7 +651,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
       }
     }
     const base = `Formatted tables in ${changed} of ${files.length} files.`;
-    new import_obsidian.Notice(failed > 0 ? `${base} ${failed} could not be processed.` : base);
+    new import_obsidian2.Notice(failed > 0 ? `${base} ${failed} could not be processed.` : base);
   }
   async formatFile(file, protectSelections = false) {
     if (this.processingFiles.has(file.path)) {
@@ -442,7 +671,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
       await this.app.vault.process(file, () => formatted);
     } catch (error) {
       console.error("table-formatter-on-save: failed to format table", error);
-      new import_obsidian.Notice("Table formatting failed. Check console for details.");
+      new import_obsidian2.Notice("Table formatting failed. Check console for details.");
       return false;
     } finally {
       this.processingFiles.delete(file.path);
@@ -528,7 +757,7 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     return protectedLines;
   }
   getActiveEditingView(file) {
-    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian.MarkdownView);
+    const activeView = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
     if (!activeView || activeView.file?.path !== file.path || activeView.getMode() !== "source") {
       return null;
     }
@@ -639,10 +868,10 @@ var TableFormatterPlugin = class extends import_obsidian.Plugin {
     this.settings.editingAssistEnabled = !this.settings.editingAssistEnabled;
     await this.saveSettings();
     this.refreshToggleRibbonButton();
-    new import_obsidian.Notice(this.settings.editingAssistEnabled ? "Auto-format and focus control enabled while editing." : "Auto-format and focus control disabled while editing.");
+    new import_obsidian2.Notice(this.settings.editingAssistEnabled ? "Auto-format and focus control enabled while editing." : "Auto-format and focus control disabled while editing.");
   }
 };
-var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
+var TableFormatterSettingTab = class extends import_obsidian2.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -831,7 +1060,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
     try {
       const { containerEl } = this;
       containerEl.empty();
-      new import_obsidian.Setting(containerEl).setName("Padding spaces").setDesc("Set the number of spaces around each cell. Leave blank for auto (single space).").addText((text) => {
+      new import_obsidian2.Setting(containerEl).setName("Padding spaces").setDesc("Set the number of spaces around each cell. Leave blank for auto (single space).").addText((text) => {
         text.setPlaceholder("blank or 0+").setValue(this.plugin.settings.paddingSpaces === null ? "" : String(this.plugin.settings.paddingSpaces)).onChange(async (value) => {
           const trimmed = value.trim();
           if (trimmed === "") {
@@ -841,7 +1070,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           }
           const parsed = Number(trimmed);
           if (!Number.isInteger(parsed) || parsed < 0) {
-            new import_obsidian.Notice("Padding spaces must be an integer >= 0 or blank.");
+            new import_obsidian2.Notice("Padding spaces must be an integer >= 0 or blank.");
             text.setValue(this.plugin.settings.paddingSpaces === null ? "" : String(this.plugin.settings.paddingSpaces));
             return;
           }
@@ -849,7 +1078,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Table border dash count").setDesc("Number of hyphens for each delimiter cell in the table separator row. Leave blank for auto.").addText((text) => {
+      new import_obsidian2.Setting(containerEl).setName("Table border dash count").setDesc("Number of hyphens for each delimiter cell in the table separator row. Leave blank for auto.").addText((text) => {
         text.setPlaceholder("blank or 1+").setValue(this.plugin.settings.dashCount === null ? "" : String(this.plugin.settings.dashCount)).onChange(async (value) => {
           const trimmed = value.trim();
           if (trimmed === "") {
@@ -859,7 +1088,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           }
           const parsed = Number(trimmed);
           if (!Number.isInteger(parsed) || parsed < 1) {
-            new import_obsidian.Notice("Dash count must be an integer >= 1 or blank.");
+            new import_obsidian2.Notice("Dash count must be an integer >= 1 or blank.");
             text.setValue(this.plugin.settings.dashCount === null ? "" : String(this.plugin.settings.dashCount));
             return;
           }
@@ -867,7 +1096,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Auto-format delay").setDesc("Seconds to wait after the last change before tables are auto-formatted. Longer values interfere less while typing.").addText((text) => {
+      new import_obsidian2.Setting(containerEl).setName("Auto-format delay").setDesc("Seconds to wait after the last change before tables are auto-formatted. Longer values interfere less while typing.").addText((text) => {
         text.setPlaceholder(String(DEFAULT_SETTINGS.modifyFormatDelaySeconds)).setValue(String(this.plugin.settings.modifyFormatDelaySeconds)).onChange(async (value) => {
           const trimmed = value.trim();
           if (trimmed === "") {
@@ -877,7 +1106,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           }
           const parsed = Number(trimmed);
           if (!Number.isInteger(parsed) || parsed < 1) {
-            new import_obsidian.Notice("Auto-format delay must be an integer >= 1 or blank.");
+            new import_obsidian2.Notice("Auto-format delay must be an integer >= 1 or blank.");
             text.setValue(String(this.plugin.settings.modifyFormatDelaySeconds));
             return;
           }
@@ -885,20 +1114,20 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           await this.plugin.saveSettings();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Enable auto-format and focus control while editing").setDesc("Controls modify-triggered table formatting while editing in Live Preview or Source mode.").addToggle((toggle) => {
+      new import_obsidian2.Setting(containerEl).setName("Enable auto-format and focus control while editing").setDesc("Controls modify-triggered table formatting while editing in Live Preview or Source mode.").addToggle((toggle) => {
         toggle.setValue(this.plugin.settings.editingAssistEnabled).onChange(async (value) => {
           this.plugin.settings.editingAssistEnabled = value;
           await this.plugin.saveSettings();
           this.plugin.refreshToggleRibbonButton();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether table indentation should be preserved or removed during formatting.").addDropdown((dropdown) => {
+      new import_obsidian2.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether table indentation should be preserved or removed during formatting.").addDropdown((dropdown) => {
         dropdown.addOption("preserve", "Preserve table indentation").addOption("remove", "Remove table indentation").setValue(this.plugin.settings.tableIndentFormatMode).onChange(async (value) => {
           this.plugin.settings.tableIndentFormatMode = value === "preserve" ? "preserve" : "remove";
           await this.plugin.saveSettings();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Empty cell formatting").setDesc(
+      new import_obsidian2.Setting(containerEl).setName("Empty cell formatting").setDesc(
         "Choose how an empty cell is padded. Padded keeps one space on each side, giving two spaces. Single space emits one space, which is what markdownlint's MD060 rule expects."
       ).addDropdown((dropdown) => {
         dropdown.addOption("pad", 'Padded, "|  |"').addOption("single", 'Single space, "| |"').setValue(this.plugin.settings.emptyCellFormatMode).onChange(async (value) => {
@@ -911,7 +1140,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
     }
   }
 };
-var ConfirmFormatAllModal = class extends import_obsidian.Modal {
+var ConfirmFormatAllModal = class extends import_obsidian2.Modal {
   constructor(app, fileCount, onConfirm) {
     super(app);
     this.fileCount = fileCount;

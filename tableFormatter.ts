@@ -111,7 +111,7 @@ export function looksLikeTableRow(line: string): boolean {
   return trimmed.includes("|") && trimmed.length > 0;
 }
 
-function isDelimiterRow(line: string): boolean {
+export function isDelimiterRow(line: string): boolean {
   const cells = splitRow(line);
   if (cells.length === 0) {
     return false;
@@ -133,6 +133,15 @@ function isEscapedPipe(text: string, index: number): boolean {
   }
 
   return backslashCount % 2 === 1;
+}
+
+export function hasUnescapedPipe(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "|" && !isEscapedPipe(text, i)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function splitRowIntoParts(text: string): CellPart[] {
@@ -159,14 +168,14 @@ function splitRowIntoParts(text: string): CellPart[] {
   return parts;
 }
 
-function splitRow(line: string): string[] {
+export function splitRow(line: string): string[] {
   const trimmed = stripBlockquotePrefix(line).trim();
   let text = trimmed;
 
   if (text.startsWith("|")) {
     text = text.slice(1);
   }
-  if (text.endsWith("|")) {
+  if (text.endsWith("|") && !isEscapedPipe(text, text.length - 1)) {
     text = text.slice(0, -1);
   }
 
