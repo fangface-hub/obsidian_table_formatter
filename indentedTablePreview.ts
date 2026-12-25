@@ -26,7 +26,7 @@ class TableWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const element = createEl("div", { cls: "markdown-rendered" });
+    const element = createDiv({ cls: "markdown-rendered" });
     element.style.paddingInlineStart = `${this.table.indentation}ch`;
     element.setAttribute("contenteditable", "false");
 

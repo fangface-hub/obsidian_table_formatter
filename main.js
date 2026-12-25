@@ -498,7 +498,7 @@ var TableWidget = class extends import_view2.WidgetType {
     return this.from === other.from && this.sourcePath === other.sourcePath && this.table.startLine === other.table.startLine && this.table.endLine === other.table.endLine && this.table.indentation === other.table.indentation && this.table.markdown === other.table.markdown;
   }
   toDOM(view) {
-    const element = createEl("div", { cls: "markdown-rendered" });
+    const element = createDiv({ cls: "markdown-rendered" });
     element.style.paddingInlineStart = `${this.table.indentation}ch`;
     element.setAttribute("contenteditable", "false");
     const component = new import_obsidian.Component();
