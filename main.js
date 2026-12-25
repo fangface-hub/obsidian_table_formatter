@@ -498,8 +498,7 @@ var TableWidget = class extends import_view2.WidgetType {
     return this.from === other.from && this.sourcePath === other.sourcePath && this.table.startLine === other.table.startLine && this.table.endLine === other.table.endLine && this.table.indentation === other.table.indentation && this.table.markdown === other.table.markdown;
   }
   toDOM(view) {
-    const element = document.createElement("div");
-    element.className = "markdown-rendered";
+    const element = createEl("div", { cls: "markdown-rendered" });
     element.style.paddingInlineStart = `${this.table.indentation}ch`;
     element.setAttribute("contenteditable", "false");
     const component = new import_obsidian.Component();
@@ -508,9 +507,7 @@ var TableWidget = class extends import_view2.WidgetType {
     void import_obsidian.MarkdownRenderer.render(this.app, this.table.markdown, element, this.sourcePath, component).catch((error) => {
       console.error("Table Formatter: failed to render indented table", error);
       element.replaceChildren();
-      const source = document.createElement("pre");
-      source.textContent = this.table.markdown;
-      element.appendChild(source);
+      element.createEl("pre", { text: this.table.markdown });
     });
     element.addEventListener("click", (event) => {
       if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea")) {

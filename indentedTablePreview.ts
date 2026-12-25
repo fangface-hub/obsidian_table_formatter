@@ -26,8 +26,7 @@ class TableWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const element = document.createElement("div");
-    element.className = "markdown-rendered";
+    const element = createEl("div", { cls: "markdown-rendered" });
     element.style.paddingInlineStart = `${this.table.indentation}ch`;
     element.setAttribute("contenteditable", "false");
 
@@ -38,9 +37,7 @@ class TableWidget extends WidgetType {
       .catch((error: unknown) => {
         console.error("Table Formatter: failed to render indented table", error);
         element.replaceChildren();
-        const source = document.createElement("pre");
-        source.textContent = this.table.markdown;
-        element.appendChild(source);
+        element.createEl("pre", { text: this.table.markdown });
       });
 
     element.addEventListener("click", (event) => {
