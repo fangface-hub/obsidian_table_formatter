@@ -593,7 +593,7 @@ class TableFormatterSettingTab extends PluginSettingTab {
       },
       {
         name: "Table indentation formatting",
-        desc: "Choose whether indented tables should be skipped or normalized during formatting.",
+        desc: "Choose whether table indentation should be preserved or removed during formatting.",
         control: {
           type: "dropdown",
           key: "tableIndentFormatMode",
@@ -809,7 +809,7 @@ class TableFormatterSettingTab extends PluginSettingTab {
 
       new Setting(containerEl)
         .setName("Table indentation formatting")
-        .setDesc("Choose whether indented tables should be skipped or normalized during formatting.")
+        .setDesc("Choose whether table indentation should be preserved or removed during formatting.")
         .addDropdown((dropdown) => {
           dropdown
             .addOption("preserve", "Preserve table indentation")

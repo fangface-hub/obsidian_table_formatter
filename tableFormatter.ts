@@ -64,19 +64,13 @@ export function formatMarkdownTables(content: string, settings: TableFormatterSe
     }
 
     const start = i;
-    const tablePrefix = getBlockquotePrefix(lines[start]);
+    const tablePrefix = getTablePrefix(lines[start], settings.tableIndentFormatMode);
     let end = i + 1;
     while (end + 1 < lines.length && looksLikeTableRow(lines[end + 1])) {
       end += 1;
     }
 
     const blockLines = lines.slice(start, end + 1);
-    if (settings.tableIndentFormatMode === "preserve" && tableHasIndentation(blockLines)) {
-      output.push(...blockLines);
-      i = end + 1;
-      continue;
-    }
-
     const formatted = formatTableBlock(blockLines, settings, tablePrefix);
     output.push(...formatted);
     i = end + 1;
@@ -85,14 +79,15 @@ export function formatMarkdownTables(content: string, settings: TableFormatterSe
   return output.join("\n");
 }
 
-function tableHasIndentation(lines: string[]): boolean {
-  return lines.some((line) => hasTableIndentation(line));
-}
+function getTablePrefix(line: string, indentFormatMode: TableIndentFormatMode): string {
+  const blockquotePrefix = getBlockquotePrefix(line);
+  if (indentFormatMode === "remove") {
+    return blockquotePrefix;
+  }
 
-function hasTableIndentation(line: string): boolean {
-  const withoutPrefix = stripBlockquotePrefix(line);
-  const trimmedStart = withoutPrefix.trimStart();
-  return trimmedStart.length > 0 && withoutPrefix.length !== trimmedStart.length;
+  const remaining = line.slice(blockquotePrefix.length);
+  const indentation = remaining.match(/^[\t ]*/)?.[0] ?? "";
+  return `${blockquotePrefix}${indentation}`;
 }
 
 function isFenceLine(line: string): boolean {

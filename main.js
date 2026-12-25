@@ -57,30 +57,26 @@ function formatMarkdownTables(content, settings) {
       continue;
     }
     const start = i;
-    const tablePrefix = getBlockquotePrefix(lines[start]);
+    const tablePrefix = getTablePrefix(lines[start], settings.tableIndentFormatMode);
     let end = i + 1;
     while (end + 1 < lines.length && looksLikeTableRow(lines[end + 1])) {
       end += 1;
     }
     const blockLines = lines.slice(start, end + 1);
-    if (settings.tableIndentFormatMode === "preserve" && tableHasIndentation(blockLines)) {
-      output.push(...blockLines);
-      i = end + 1;
-      continue;
-    }
     const formatted = formatTableBlock(blockLines, settings, tablePrefix);
     output.push(...formatted);
     i = end + 1;
   }
   return output.join("\n");
 }
-function tableHasIndentation(lines) {
-  return lines.some((line) => hasTableIndentation(line));
-}
-function hasTableIndentation(line) {
-  const withoutPrefix = stripBlockquotePrefix(line);
-  const trimmedStart = withoutPrefix.trimStart();
-  return trimmedStart.length > 0 && withoutPrefix.length !== trimmedStart.length;
+function getTablePrefix(line, indentFormatMode) {
+  const blockquotePrefix = getBlockquotePrefix(line);
+  if (indentFormatMode === "remove") {
+    return blockquotePrefix;
+  }
+  const remaining = line.slice(blockquotePrefix.length);
+  const indentation = remaining.match(/^[\t ]*/)?.[0] ?? "";
+  return `${blockquotePrefix}${indentation}`;
 }
 function isFenceLine(line) {
   const trimmed = line.trimStart();
@@ -724,7 +720,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
       },
       {
         name: "Table indentation formatting",
-        desc: "Choose whether indented tables should be skipped or normalized during formatting.",
+        desc: "Choose whether table indentation should be preserved or removed during formatting.",
         control: {
           type: "dropdown",
           key: "tableIndentFormatMode",
@@ -896,7 +892,7 @@ var TableFormatterSettingTab = class extends import_obsidian.PluginSettingTab {
           this.plugin.refreshToggleRibbonButton();
         });
       });
-      new import_obsidian.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether indented tables should be skipped or normalized during formatting.").addDropdown((dropdown) => {
+      new import_obsidian.Setting(containerEl).setName("Table indentation formatting").setDesc("Choose whether table indentation should be preserved or removed during formatting.").addDropdown((dropdown) => {
         dropdown.addOption("preserve", "Preserve table indentation").addOption("remove", "Remove table indentation").setValue(this.plugin.settings.tableIndentFormatMode).onChange(async (value) => {
           this.plugin.settings.tableIndentFormatMode = value === "preserve" ? "preserve" : "remove";
           await this.plugin.saveSettings();

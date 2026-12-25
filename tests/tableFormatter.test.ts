@@ -78,10 +78,39 @@ test("dash count sets the number of hyphens and colons are added on top", () => 
   assert.equal(format(input, settings), expected);
 });
 
-test("preserve mode skips formatting for indented tables", () => {
+test("preserve mode formats indented tables without removing their indentation", () => {
   const settings: TableFormatterSettings = { ...AUTO, tableIndentFormatMode: "preserve" };
   const input = ["  | A | B |", "  | - | --- |", "  | a | b |"].join("\n");
-  assert.equal(format(input, settings), input);
+  const expected = ["  | A | B |", "  | --- | --- |", "  | a | b |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("preserve mode formats indented tables inside blockquotes", () => {
+  const settings: TableFormatterSettings = { ...AUTO, tableIndentFormatMode: "preserve" };
+  const input = [">   | A | B |", ">   | - | --- |", ">   | a | b |"].join("\n");
+  const expected = [">   | A | B |", ">   | --- | --- |", ">   | a | b |"].join("\n");
+  assert.equal(format(input, settings), expected);
+});
+
+test("preserve mode formats tables indented under list items", () => {
+  const settings: TableFormatterSettings = { ...AUTO, tableIndentFormatMode: "preserve" };
+  const input = [
+    "- インデントテーブル",
+    "  ",
+    "  | 列1 | 列2 |",
+    "  | --- | --- |",
+    "  | aaaaaaaaaaa | aaaaaaaaaaaaaaaaaaaa |",
+    "  | aaaaaa | bbbbbbbbb               |"
+  ].join("\n");
+  const expected = [
+    "- インデントテーブル",
+    "  ",
+    "  | 列1 | 列2 |",
+    "  | ----------- | -------------------- |",
+    "  | aaaaaaaaaaa | aaaaaaaaaaaaaaaaaaaa |",
+    "  | aaaaaa | bbbbbbbbb |"
+  ].join("\n");
+  assert.equal(format(input, settings), expected);
 });
 
 test("remove mode keeps current behavior for indented tables", () => {

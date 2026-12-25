@@ -35,7 +35,7 @@ Open: `Settings -> Community plugins -> Table Formatter`
   - ON: run modify-triggered formatting while editing in Live Preview or Source mode
   - OFF: force-disable those editing features
 - `Table indentation formatting`
-  - `Preserve table indentation`: indented tables are excluded from formatting
+  - `Preserve table indentation`: format indented tables while keeping their indentation
   - `Remove table indentation`: indented tables are formatted and indentation is removed
 - `Empty cell formatting`
   - `Padded, "|  |"`: unchanged, |  |
